@@ -1,0 +1,8 @@
+build/
+.gradle/
+*.class
+*.log
+out/
+bin/
+*.jar
+*.zbs

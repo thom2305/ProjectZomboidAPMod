@@ -1,6 +1,8 @@
 name=Zomboid Archipelago
 id=archipelagoZoboid
 author=Thom2305
+modversion=0.1.1
 description=This mod adds archipelago to project zomboid, be prepared for hell...
-poster=preview.png
-icon=icon.png
+require=\ZombieBuddy
+javaPkgName=ap.bridge
+javaJarFile=media/java/client/ZomboidAPMod.jar

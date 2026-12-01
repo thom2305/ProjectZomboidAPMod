@@ -1,0 +1,114 @@
+plugins {
+    id 'java'
+    id 'io.github.zed-0xff.zb-gradle-plugin' version '1.0.3'
+}
+
+zbSigning {
+    jarTask = 'jar'
+}
+
+def MOD_ID = 'ZomboidAPMod'
+
+def pzDir = findProperty('pzGameDir') ?: defaultGameDir()
+def exists = { String p -> p && new File(p).exists() }
+
+def pickFirst = { List<String> candidates -> candidates.find { exists(it) } }
+
+def pzJar = findProperty('pzJar') ?: pickFirst([
+    "${pzDir}/projectzomboid.jar", "${pzDir}/ProjectZomboid.jar",
+    "${pzDir}/java/projectzomboid.jar", "${pzDir}/java/ProjectZomboid.jar",
+    "${pzDir}/java",
+    "${pzDir}/projectzomboid/projectzomboid.jar", "${pzDir}/projectzomboid/ProjectZomboid.jar",
+    "${pzDir}/projectzomboid",
+    "${pzDir}/Project Zomboid.app/Contents/Java/projectzomboid.jar",
+    "${pzDir}/Project Zomboid.app/Contents/Java",
+])
+def zbJar = findProperty('zbJar') ?: pickFirst([
+    "${pzDir}/ZombieBuddy.jar", "${pzDir}/java/ZombieBuddy.jar",
+    "${pzDir}/Project Zomboid.app/Contents/Java/ZombieBuddy.jar",
+    "${pzDir}/projectzomboid/ZombieBuddy.jar",
+])
+
+String defaultGameDir() {
+    def os = System.getProperty('os.name').toLowerCase()
+    def home = System.getProperty('user.home')
+    if (os.contains('win')) return 'C:/Program Files (x86)/Steam/steamapps/common/ProjectZomboid'
+    if (os.contains('mac')) return "${home}/Library/Application Support/Steam/steamapps/common/ProjectZomboid"
+    def steamRoots = ["${home}/.steam/steam", "${home}/.local/share/Steam"]
+    def root = steamRoots.find { new File("${it}/steamapps/common/ProjectZomboid").exists() } ?: steamRoots[0]
+    return "${root}/steamapps/common/ProjectZomboid"
+}
+
+if (!pzJar || !zbJar) {
+    throw new GradleException("""
+Could not find required jars (looked under: ${pzDir}).
+  Project Zomboid jar : ${pzJar ?: 'NOT FOUND'}
+  ZombieBuddy.jar     : ${zbJar ?: 'NOT FOUND'}
+Set pzGameDir (and/or pzJar, zbJar) in ~/.gradle/gradle.properties.""")
+}
+logger.lifecycle("PZ jar: ${pzJar}\nZombieBuddy jar: ${zbJar}")
+
+dependencies {
+    compileOnly files(pzJar)
+    compileOnly files(zbJar)
+    implementation('io.github.archipelagomw:Java-Client:0.2.2') {
+        exclude group: 'org.slf4j'
+        exclude group: 'com.google.errorprone'
+        exclude group: 'org.jspecify'
+    }
+}
+
+repositories { mavenCentral() }
+
+sourceSets {
+    main { java { srcDirs = ['src'] } }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+    options.encoding = 'UTF-8'
+    options.incremental = false
+}
+
+jar {
+    archiveBaseName.set(MOD_ID)
+    archiveVersion.set('')
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from { configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
+    exclude 'META-INF/**', 'module-info.class'
+}
+
+tasks.register('installJar', Copy) {
+    dependsOn jar
+    dependsOn tasks.matching { it.name == 'signJarZBS' }
+    from(layout.buildDirectory.dir('libs')) { include 'ZomboidAPMod.jar', 'ZomboidAPMod.jar.zbs' }
+    into "${projectDir}/../42/media/java/client"
+}
+
+def modsDir = file(findProperty('pzModsDir') ?: "${System.getProperty('user.home')}/Zomboid/mods")
+tasks.register('installMod', Copy) {
+    dependsOn 'installJar'
+    onlyIf('the Zomboid mods folder exists') { modsDir.isDirectory() }
+    from("${projectDir}/..") {
+        include '42/**', 'mod.info', '.workshopignore'
+    }
+    into new File(modsDir, MOD_ID)
+    doLast { logger.lifecycle("Mod installed to ${new File(modsDir, MOD_ID)}") }
+}
+tasks.register('releaseZip', Zip) {
+    dependsOn 'installJar'
+    def info = file("${projectDir}/../42/mod.info")
+    def version = info.readLines().find { it.startsWith('modversion=') }?.substring('modversion='.length())
+    archiveFileName = "${MOD_ID}-${version}.zip"
+    destinationDirectory = layout.buildDirectory.dir('release')
+    into(MOD_ID)
+    from("${projectDir}/..") {
+        include '42/**', 'mod.info'
+        exclude '**/.gitkeep'
+    }
+}
+
+tasks.named('build') {
+    dependsOn tasks.matching { it.name == 'signJarZBS' }
+    finalizedBy('installJar', 'installMod')
+}

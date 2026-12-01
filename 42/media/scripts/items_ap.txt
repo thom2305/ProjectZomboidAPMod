@@ -1,0 +1,17 @@
+module Base
+{
+    item APBackpack
+    {
+        DisplayCategory = Bag,
+        ItemType = base:container,
+        Weight = 0,
+        WeightReduction = 100,
+        Capacity = 500,
+        Icon = AliceBag,
+        CanBeEquipped = archipelago:appouch,
+        AcceptItemFunction = ApBackpack.canAcceptItem,
+        OpenSound = OpenBag,
+        CloseSound = CloseBag,
+        PutInSound = PutItemInBag,
+    }
+}
